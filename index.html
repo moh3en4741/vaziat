@@ -552,10 +552,18 @@ function paginate(html){const off=$('#off');off.innerHTML=html;off.style.cssText
  const H=a=>a.length?a.at(-1).getBoundingClientRect().bottom-a[0].getBoundingClientRect().top:0,cs=getComputedStyle(sh);
  /* نوار مقطع زمین پایین برگه‌های وضعیت */
  const ft=/\b(gen|res|amn)\b/.test(sh.className),paper=842/.96,avail=(paper-16-(ft?60:0))*4/3-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-H(head)-H(foot);
+ /* ردیف‌های با data-tog یکسان یک گروه می‌شوند؛ اگر از یک صفحه بلندتر شد از محل data-split جدا می‌شود */
+ const G=[];for(const g of groups){const k=g.rows[0].dataset.tog,p=G.at(-1);if(k&&p&&p.tog===k){p.rows.push(...g.rows);p.chs.push(g.ch)}else G.push({...g,rows:[...g.rows],tog:k,chs:[g.ch]})}
+ for(let i=0;i<G.length;i++){const g=G[i],j=g.rows.findIndex((r,n)=>n&&r.dataset.split);
+  if(j>0&&H(g.rows)>avail){const rest=g.rows.splice(j);G.splice(i+1,0,{rows:rest,brk:true,ch:rest[0].dataset.ch,chs:[rest[0].dataset.ch]});g.chs=g.chs.filter(x=>x!==rest[0].dataset.ch)}}
  const pages=[];let pg=null,used=0,ch='';
- for(const g of groups){const h=H(g.rows);if(g.ch!==undefined)ch=g.ch;if(!pg||(g.brk&&pg.g.length)||(used+h>avail&&pg.g.length)){pg={g:[],ch};pages.push(pg);used=0}pg.g.push(g);used+=h}
+ for(const g of G){const h=H(g.rows),list=g.chs.filter(x=>x!==undefined),before=ch;if(list.length)ch=list.at(-1);
+  if(!pg||(g.brk&&pg.g.length)||(used+h>avail&&pg.g.length)){pg={g:[],ch:[]};pages.push(pg);used=0}
+  if(g.chs[0]===undefined&&before)pg.ch.push(before);pg.ch.push(...list);pg.g.push(g);used+=h}
+ /* عنوان ستون شرح: یک فصل با نام کامل، چند فصل به صورت «فصل دوم - سوم» */
+ const title=a=>{let u=[...new Set(a)];if(u.length>1)u=u.filter(x=>x.startsWith('فصل'));return u.length>1?'فصل '+u.map(x=>x.split(':')[0].replace('فصل ','')).join(' - '):u[0]||''};
  const col=tb.querySelector('colgroup').outerHTML,o=r=>r.outerHTML;
- return done(pages.map((p,i)=>{let hd=head.map(o).join('');if(p.ch)hd=hd.replace(/(<span class="chn">)[\s\S]*?(<\/span>)/,'$1'+chFmt(p.ch)+'$2');
+ return done(pages.map((p,i)=>{let hd=head.map(o).join('');const tt=title(p.ch);if(tt)hd=hd.replace(/(<span class="chn">)[\s\S]*?(<\/span>)/,'$1'+chFmt(tt)+'$2');
   return`<div class="${sh.className} pg${ft?' hasft':''}" style="${sh.getAttribute('style')||''}">${sh.querySelector(':scope>.ghd')?.outerHTML||''}<table style="${tb.getAttribute('style')}">${col}<tbody>${hd}${p.g.map(g=>g.rows.map(o).join('')).join('')}${/\b(gen|amn)\b/.test(sh.className)&&!p.g.at(-1)?.rows.at(-1)?.querySelector('.clz')?`<tr><td class="clz" colspan="${tb.querySelectorAll('col').length}" style="height:0;padding:0"></td></tr>`:''}${foot.map(o).join('')}</tbody></table>${ft?`<img class="deco gft" src="${ART_F}" alt="">`:''}</div>`}).join(''))}
 
 /* ریزمتره: مشخصات اجرای کار و تبدیل آن به مقدار آیتم‌های تعرفه */
@@ -915,7 +923,7 @@ function sheetData(){const cs=[0,1,2].map(calc);return{cs,c:cs[2],h:S.h,k:S.clie
 function genSheet(){const{cs,c,h,k}=sheetData();
  const W=[16,36,116,25,51,50,50,38,57,57,84];
  let out=`<div class="sheet gen">`;
- let t='';
+ let t='',at4=-1;
  /* برچسب و مقدار در یک خانه و چسبیده به هم؛ مشخصات قرارداد از وسط ستون «این وضعیت» */
  const client=h.client||k.name,B=x=>x?`<b>${x}</b>`:'';
  const lv=(a,b)=>a?`${a} ${b||''}`:'';
@@ -925,18 +933,24 @@ function genSheet(){const{cs,c,h,k}=sheetData();
  t+=hr('مشاور/نظارت:',esc(k.supervisor),'تاریخ نمونه:',fa(esc(hv('date'))),'تاریخ تنظیم:',fa(esc(h.date)));
  t+=hr('پیمانکار:',esc(k.contractor),'محل نمونه:',esc(hv('place')),'','');
  t+=`<tr class="rh rh1">${td(esc(h.title),'ttg','colspan="9" style="padding:3pt"')}</tr>`;
- const CHS=[...new Set(S.lines.map(chap))].sort(),chs=CHS.length===1?CHT[CHS[0]-1]:'فصل '+CHS.map(x=>['اول','دوم','سوم','چهارم','پنجم','ششم'][x-1]).join(' - ');
+ /* کارشناس (۰۶۰۲۰۱) در برگه حفاری آخرین ردیف فصل اول است، نه فصل جدا */
+ const sep=S.sv.includes('drill')||S.lines.some(l=>chap(l)===1),exp=l=>l.code==='060201',dch=l=>sep&&exp(l)?1:chap(l);
+ const CHS=[...new Set(S.lines.map(dch))].sort(),chs=CHS.length===1?CHT[CHS[0]-1]:'فصل '+CHS.map(x=>['اول','دوم','سوم','چهارم','پنجم','ششم'][x-1]).join(' - ');
  t+=`<tr class="rh">${td('<span style="writing-mode:vertical-rl;transform:rotate(180deg)">ردیف</span>','th','rowspan="2"')}${td('کد فهرست بها','th','rowspan="2"')}${td('شرح عملیات','th')}${td('واحد','th','rowspan="2"')}${td('واحد تنظیم ، تأیید یا رسیدگی','th','rowspan="2"')}${td('احجام انجام شده','th','colspan="3"')}${td('بهای واحد (ریال)','th','rowspan="2"')}${td('ضریب تعدیل بر اساس بخشنامه شماره '+fa('1405/1412/9')+' سازمان برنامه و بودجه کشور','th','rowspan="2" style="font-size:6.6pt"')}${td('مبلغ کل کارهای انجام شده<br>(ریال)','th','rowspan="2"')}</tr>`;
  t+=`<tr class="rh">${td('<span class="chn">'+chFmt(chs)+'</span>','th th2')}${td('قبلی','th')}${td('این وضعیت','th')}${td('کل','th')}</tr>`;
  t+=`<tr class="rh"><td class="chgap" colspan="11" style="height:6pt;padding:0"></td></tr>`;
- const order=S.c.rowsForm?[0,1,2]:[2,1,0],sep=S.sv.includes('drill')||S.lines.some(l=>chap(l)===1),lines=sep?sortedLines(false).sort((a,b)=>chap(a)-chap(b)||a.code.localeCompare(b.code)):sortedLines(false),shown=lines.filter(l=>!(/^03040[1-4]$/.test(l.code)&&!has(l.q)&&!N(l.prev)));
- const CH=n=>'فصل '+['اول','دوم','سوم','چهارم','پنجم','ششم'][n-1],sumCh=n=>{const v=x=>S.lines.reduce((s,l)=>s+(chap(l)===n?x.out[l.id].amt:0),0);return`<tr class="ft glue">${td('جمع '+CH(n)+' (پیش از اعمال ضریب منطقه‌ای) به عدد','er et','colspan="5"')}${td('<b>'+stack(cs.map(v),money)+' ریال</b>','el et','colspan="6"')}</tr><tr class="ft glue">${td('به حروف','er eb','colspan="3"')}${td(words(v(c))+' ریال','el eb','colspan="8"')}</tr>`};
+ const order=S.c.rowsForm?[0,1,2]:[2,1,0],lines=sep?sortedLines(false).sort((a,b)=>dch(a)-dch(b)||exp(a)-exp(b)||a.code.localeCompare(b.code)):sortedLines(false),shown=lines.filter(l=>!(/^03040[1-4]$/.test(l.code)&&!has(l.q)&&!N(l.prev)));
+ const CH=n=>'فصل '+['اول','دوم','سوم','چهارم','پنجم','ششم'][n-1],sumCh=n=>{const v=x=>S.lines.reduce((s,l)=>s+(dch(l)===n?x.out[l.id].amt:0),0);return`<tr class="ft glue">${td('جمع '+CH(n)+' (پیش از اعمال ضریب منطقه‌ای) به عدد','er et','colspan="5"')}${td('<b>'+stack(cs.map(v),money)+' ریال</b>','el et','colspan="6"')}</tr><tr class="ft glue">${td('به حروف','er eb','colspan="3"')}${td(words(v(c))+' ریال','el eb','colspan="8"')}</tr>`};
  shown.forEach((l,i)=>{const o=c.out[l.id],auto=AUTO[l.code],f=i===0?' et':' first',lst=i===shown.length-1;
-  const newCh=sep&&(!i||chap(shown[i-1])!==chap(l));
+  const n=dch(l),prevN=i?dch(shown[i-1]):0,newCh=sep&&n!==prevN;
+  /* فصل ۳ دنباله فصل ۲ و فصل ۴ دنباله فصل ۳ می‌آید (بدون صفحه جدید) */
+  const flow=newCh&&((n===3&&prevN===2)||(n===4&&prevN>1));
+  if(newCh&&n===4)at4=t.length;
+  if(flow)t+=`<tr class="keep chst" data-ch="${CHT[n-1]}">${td('<b>'+CHT[n-1]+'</b>','th er el et eb','colspan="11" style="padding:2pt"')}</tr>`;
   const val=(tier,key)=>{if(!tiers().includes(tier))return'';const ts=tiers(),at=ts.indexOf(tier),v=cs[tier].out[l.id][key];
    if(at&&!differs(v,cs[ts[at-1]].out[l.id][key]))return'';
    const later=ts.slice(at+1).some(u=>differs(cs[u].out[l.id][key],v));return`<span class="v v${tier}${later&&S.c.strike?' x':''}">${key==='amt'?money(v):nf(v)}</span>`};
-  order.forEach((tier,r)=>{const top=r===0?f:' tp',bot=lst&&r===2?' eb':'',cl='it'+top+bot;let row=r===0&&newCh?`<tr class="brk" data-ch="${CHT[chap(l)-1]}">`:'<tr>';
+  order.forEach((tier,r)=>{const top=r===0?f:' tp',bot=lst&&r===2?' eb':'',cl='it'+top+bot;let row=r===0&&newCh&&!flow?`<tr class="brk" data-ch="${CHT[n-1]}">`:'<tr>';
    if(r===0){const E=' rowspan="3"',bb=lst?' eb':' last';row+=td(fa(i+1),'it er'+f+bb,E)+td(dc(l),'it'+f+bb,E)+td(esc(fa(odesc(l)))+(l.note?`<div class="inote">${esc(fa(l.note))}</div>`:''),'it'+f+bb,E+' style="font-size:8pt"')+td(esc(l.u),'it'+f+bb,E)}
    row+=td(G[tier],cl);
    row+=td(tier===0&&N(l.prev)?nf(N(l.prev)):'',cl,'data-n');
@@ -947,8 +961,9 @@ function genSheet(){const{cs,c,h,k}=sheetData();
    row+=td(`<b>${val(tier,'amt')}</b>`,cl+' el','data-n style="font-size:8.5pt"');
    t+=row+'</tr>'});
   if(S.c.minKm&&minKm(l))t+=`<tr class="glue">${td(NOTE1,'note','colspan="11"')}</tr><tr class="glue">${td(NOTE2,'note','colspan="11"')}</tr>`;
-  if(sep&&(!shown[i+1]||chap(shown[i+1])!==chap(l)))t+=sumCh(chap(l))});
- t+=`<tr class="${sep?'brk keep':''}"${sep?' data-ch="خلاصه فصل‌ها"':''}><td class="clz" colspan="11" style="height:6pt;padding:0"></td></tr>`;
+  if(sep&&(!shown[i+1]||dch(shown[i+1])!==n))t+=sumCh(n)});
+ const atS=t.length;
+ t+=`<tr${sep?' data-split="1" data-ch="خلاصه فصل‌ها"':''}><td class="clz" colspan="11" style="height:6pt;padding:0"></td></tr>`;
  const S3=f=>stack(cs.map(f),money),R='<b style="font-size:9.5pt">',rsF=`<span class="frm" dir="ltr"><span>R + 1.7</span><span>2.7</span></span>`;
  t+=`<tr class="ft">${td(`ضریب R بر اساس ${fa('102/4156-54/3730')} مورخه ${fa('1378/07/12')} برابر  است با`,'r et er','colspan="5" style="font-size:9pt"')}${td(R+fa(S.c.R||'—')+'</b>','et','colspan="2"')}${td('','et el','colspan="4"')}</tr>`;
  t+=`<tr class="ft">${td('ضریب منطقه ای عملیات ژئوتکنیک و کنترل عملیات اجرایی بر اساس رابطه','r eb er','colspan="4" style="font-size:8.5pt"')}${td(`<span dir="ltr" style="display:inline-block;unicode-bidi:isolate;font-family:Cambria,serif">rs = ${rsF}</span>`,'eb','colspan="3"')}${td(`برابر است با&nbsp;&nbsp; ${R}${fa(rs().toFixed(2))}</b>`,'eb el','colspan="4"')}</tr>`;
@@ -970,6 +985,11 @@ function genSheet(){const{cs,c,h,k}=sheetData();
  const fin=c.paid?c.period:c.total;
  t+=`<tr class="ft">${td('مجموع مبلغ این وضعیت  به حروف','er eb','colspan="3"')}${td(R+words(fin)+' ریال</b>','eb el','colspan="8"')}</tr>`;
  if(h.note)t+=`<tr>${td('توضیحات: '+esc(h.note),'r','colspan="11"')}</tr>`;
+ if(sep){/* فصل ۴ و جدول خلاصه یک تکه‌اند: یا کامل دنبال فصل ۳، یا با هم در صفحه بعد */
+  const tog=(s,k)=>s.replace(/<tr/g,`<tr data-tog="${k}"`),last4=shown.length&&dch(shown.at(-1))===4;
+  if(at4<0)t=t.slice(0,atS)+tog(t.slice(atS),'s');
+  else if(last4)t=t.slice(0,at4)+tog(t.slice(at4),'s');
+  else t=t.slice(0,at4)+tog(t.slice(at4,atS),'4')+(t.slice(atS))}
  t+=signRow([3,4,4]);
  return out+`<table style="width:580pt">${cg(W)}<tbody>${t}</tbody></table></div>`}
 function resSheet(){const{cs,c,h,k}=sheetData();
@@ -1547,7 +1567,7 @@ document.addEventListener('change',async e=>{const t=e.target,d=t.dataset,v=t.ty
 });
 /* شرح ردیف‌های تعرفه در وضعیت‌های ذخیره‌شده با متن اصلاح‌شده یکی می‌شود */
 const normD=()=>STS.forEach(s=>{if(!TARS.some(t=>t.id===s.tar))for(const l of s.lines||[])if(!l.custom&&BASE[l.code])l.d=BASE[l.code].d});
-async function load(){[CL,STS,FILES,TARS]=await Promise.all(['cl','st','files','tar'].map(all));META=(await all('meta'))[0]||{id:'m'};normD();
+async function load(){[CL,STS,FILES,TARS]=await Promise.all(['cl','st','files','tar'].map(all));META=(await all('meta')).find(x=>x.id==='m')||{id:'m'};normD();
  /* انتقال داده‌های نسخه اول */
  const loose=STS.filter(s=>!s.cl);if(loose.length){const k={...blankClient(),name:'انتقال از نسخه اول'};CL.push(k);await put('cl',k);
   for(const s of loose){s.cl=k.id;s.c={...baseC(k),R:s.c.R||'',paid:s.c.paid||''};s.eng=blankEng();s.sv=[];s.res={type:'',ops:[]};s.approved='';s.lines.forEach(l=>l.sv='x');await put('st',s)}}
